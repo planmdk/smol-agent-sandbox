@@ -586,21 +586,22 @@ elif [[ -z "$BASE_TOML" ]]; then
   unset fetch_token
   probe_dir="${WORKDIR}/probe"
   echo "== Reading mise.toml from ${REPO_URL} =="
-  if ! GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
-       GIT_CONFIG_KEY_0=http.extraHeader \
-       GIT_CONFIG_VALUE_0="Authorization: Basic ${fetch_auth}" \
-       git clone --quiet --depth 1 --no-checkout --filter=blob:none \
+  # Every git call against the probe clone needs the credential: the clone is
+  # blob-less, so even `cat-file` can lazily fetch from the remote.
+  probe_git() {
+    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=http.extraHeader \
+    GIT_CONFIG_VALUE_0="Authorization: Basic ${fetch_auth}" \
+      git "$@"
+  }
+  if ! probe_git clone --quiet --depth 1 --no-checkout --filter=blob:none \
          "https://${REPO_URL#https://}" "$probe_dir"; then
     echo "Could not clone ${REPO_URL} on the host to read its mise.toml (set BASE_MISE_TOML to skip this)" >&2
     exit 1
   fi
   for candidate in mise.toml .mise.toml; do
-    if git -C "$probe_dir" cat-file -e "HEAD:${candidate}" 2>/dev/null; then
-      # The blob is fetched lazily, so the credential is needed again here.
-      GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
-        GIT_CONFIG_KEY_0=http.extraHeader \
-        GIT_CONFIG_VALUE_0="Authorization: Basic ${fetch_auth}" \
-        git -C "$probe_dir" show "HEAD:${candidate}" > "${WORKDIR}/repo-mise.toml"
+    if probe_git -C "$probe_dir" cat-file -e "HEAD:${candidate}" 2>/dev/null; then
+      probe_git -C "$probe_dir" show "HEAD:${candidate}" > "${WORKDIR}/repo-mise.toml"
       BASE_TOML="${WORKDIR}/repo-mise.toml"
       break
     fi
